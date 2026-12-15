@@ -54,7 +54,18 @@ SYN = {
     'shopping': ['shopping', 'shop', 'store', 'credit', 'card'],
     'payment': ['payment', 'credit', 'card'],
     'security': ['security', 'lock', 'padlock', 'password'],
-    'designer': ['designer', 'design', 'sketching', 'wireframes', 'wacom'],
+    'designer': ['designer', 'design', 'sketching', 'wireframes', 'wacom', 'workspace'],
+    'web': ['web', 'website', 'coding', 'code', 'designer', 'developer'],
+    'website': ['website', 'web', 'browsing', 'coding'],
+    'working': ['working', 'work', 'works', 'typing', 'workspace'],
+    'desk': ['desk', 'table', 'workspace', 'desktop'],
+    'writing': ['writing', 'notes', 'notebook', 'pen'],
+    'planning': ['planning', 'planner', 'notes', 'calendar', 'brainstorming', 'strategy'],
+    'customer': ['customer', 'shopper', 'woman', 'man', 'client'],
+    'business': ['business', 'businessman', 'businesswoman', 'office', 'networking'],
+    'typing': ['typing', 'keyboard', 'hands'],
+    'reading': ['reading', 'reads', 'browsing', 'looking'],
+    'scrolling': ['browsing', 'looking', 'checking', 'phone'],
 }
 SA = re.compile(r'\bSA\b|\bNC\b|\bND\b|SHARE', re.I)
 
