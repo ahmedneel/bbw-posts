@@ -1,0 +1,212 @@
+<?php
+/**
+ * Plugin Name: SLP Facebook Auto-Post
+ * Description: Shares each newly published post (title + link + featured image via Open Graph) to the Smart Life Picks Facebook Page. Backdated/imported posts are skipped.
+ * Version: 1.0.0
+ *
+ * Setup: Settings > Facebook Auto-Post. Enter App ID + App Secret, save, click "Connect Facebook".
+ * The never-expiring Page token is obtained server-side and stored in wp_options (autoload off).
+ */
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+final class SLP_FB_Autopost {
+	const OPT        = 'slp_fb_autopost';
+	const GRAPH      = 'https://graph.facebook.com/v23.0';
+	const DIALOG     = 'https://www.facebook.com/v23.0/dialog/oauth';
+	const META_DONE  = '_slp_fb_post_id';
+	const META_SKIP  = '_slp_fb_skip';
+	const MAX_AGE    = 21600; // only share posts dated within the last 6 hours (skips backdated imports)
+
+	public static function init() {
+		add_action( 'transition_post_status', array( __CLASS__, 'on_transition' ), 20, 3 );
+		add_action( 'slp_fb_share', array( __CLASS__, 'share' ), 10, 1 );
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_post_slp_fb_save', array( __CLASS__, 'save_settings' ) );
+		add_action( 'admin_post_slp_fb_connect', array( __CLASS__, 'connect' ) );
+		add_action( 'admin_post_slp_fb_callback', array( __CLASS__, 'callback' ) );
+		add_action( 'admin_post_slp_fb_test', array( __CLASS__, 'test_share' ) );
+	}
+
+	/* ---------- options ---------- */
+	public static function opts() {
+		$o = get_option( self::OPT, array() );
+		return wp_parse_args( is_array( $o ) ? $o : array(), array(
+			'app_id' => '1411750960875381', 'config_id' => '1796780804717732', 'app_secret' => '', 'page_id' => '', 'page_name' => '',
+			'page_token' => '', 'enabled' => 1, 'log' => array(),
+		) );
+	}
+	private static function save( $o ) { update_option( self::OPT, $o, false ); }
+	private static function log( $msg ) {
+		$o = self::opts();
+		array_unshift( $o['log'], gmdate( 'Y-m-d H:i:s' ) . ' UTC  ' . $msg );
+		$o['log'] = array_slice( $o['log'], 0, 30 );
+		self::save( $o );
+	}
+
+	/* ---------- trigger ---------- */
+	public static function on_transition( $new, $old, $post ) {
+		if ( 'publish' !== $new || 'publish' === $old || 'post' !== $post->post_type ) { return; }
+		$o = self::opts();
+		if ( empty( $o['enabled'] ) || empty( $o['page_token'] ) ) { return; }
+		if ( get_post_meta( $post->ID, self::META_DONE, true ) || get_post_meta( $post->ID, self::META_SKIP, true ) ) { return; }
+		if ( ! empty( $post->post_password ) ) { return; }
+		$ts = strtotime( $post->post_date_gmt . ' UTC' );
+		if ( ! $ts || $ts < time() - self::MAX_AGE ) { return; } // backdated archive: never shared
+		// Delay so featured image / Yoast meta written after insert are in place before Facebook scrapes.
+		if ( ! wp_next_scheduled( 'slp_fb_share', array( $post->ID ) ) ) {
+			wp_schedule_single_event( time() + 120, 'slp_fb_share', array( $post->ID ) );
+		}
+	}
+
+	/* ---------- share ---------- */
+	public static function share( $post_id, $force = false ) {
+		$post = get_post( $post_id );
+		$o    = self::opts();
+		if ( ! $post || 'publish' !== $post->post_status || empty( $o['page_token'] ) ) { return false; }
+		if ( ! $force && get_post_meta( $post_id, self::META_DONE, true ) ) { return false; }
+		$link  = get_permalink( $post );
+		$title = html_entity_decode( get_the_title( $post ), ENT_QUOTES, 'UTF-8' );
+
+		// Ask Facebook to (re)scrape Open Graph tags so the featured image is current.
+		wp_remote_post( self::GRAPH . '/', array( 'timeout' => 20, 'body' => array(
+			'id' => $link, 'scrape' => 'true', 'access_token' => $o['page_token'],
+		) ) );
+
+		$r = wp_remote_post( self::GRAPH . '/' . rawurlencode( $o['page_id'] ) . '/feed', array(
+			'timeout' => 30,
+			'body'    => array( 'message' => $title, 'link' => $link, 'access_token' => $o['page_token'] ),
+		) );
+		$body = is_wp_error( $r ) ? array() : json_decode( wp_remote_retrieve_body( $r ), true );
+		if ( ! empty( $body['id'] ) ) {
+			update_post_meta( $post_id, self::META_DONE, sanitize_text_field( $body['id'] ) );
+			self::log( 'Shared #' . $post_id . ' "' . $title . '" -> ' . $body['id'] );
+			return true;
+		}
+		$err = is_wp_error( $r ) ? $r->get_error_message() : ( isset( $body['error']['message'] ) ? $body['error']['message'] : 'HTTP ' . wp_remote_retrieve_response_code( $r ) );
+		self::log( 'FAILED #' . $post_id . ': ' . $err );
+		$tries = (int) get_post_meta( $post_id, '_slp_fb_tries', true ) + 1;
+		update_post_meta( $post_id, '_slp_fb_tries', $tries );
+		if ( $tries < 3 ) { wp_schedule_single_event( time() + 900 * $tries, 'slp_fb_share', array( $post_id ) ); }
+		return false;
+	}
+
+	/* ---------- admin ---------- */
+	public static function menu() {
+		add_options_page( 'Facebook Auto-Post', 'Facebook Auto-Post', 'manage_options', 'slp-fb', array( __CLASS__, 'page' ) );
+	}
+	private static function cb_url() { return admin_url( 'admin-post.php?action=slp_fb_callback' ); }
+
+	public static function page() {
+		if ( ! current_user_can( 'manage_options' ) ) { return; }
+		$o = self::opts();
+		echo '<div class="wrap"><h1>Facebook Auto-Post</h1>';
+		if ( isset( $_GET['msg'] ) ) { echo '<div class="notice notice-info"><p>' . esc_html( wp_unslash( $_GET['msg'] ) ) . '</p></div>'; }
+		echo '<p>Status: <strong>' . ( $o['page_token'] ? 'Connected to ' . esc_html( $o['page_name'] ) . ' (' . esc_html( $o['page_id'] ) . ')' : 'Not connected' ) . '</strong></p>';
+		echo '<p>OAuth redirect URI to whitelist in the Meta app: <code>' . esc_html( self::cb_url() ) . '</code></p>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		wp_nonce_field( 'slp_fb_save' );
+		echo '<input type="hidden" name="action" value="slp_fb_save"><table class="form-table">';
+		echo '<tr><th>App ID</th><td><input name="app_id" class="regular-text" value="' . esc_attr( $o['app_id'] ) . '"></td></tr>';
+		echo '<tr><th>Login config ID</th><td><input name="config_id" class="regular-text" value="' . esc_attr( $o['config_id'] ) . '"></td></tr>';
+		echo '<tr><th>App Secret</th><td><input type="password" name="app_secret" class="regular-text" autocomplete="off" placeholder="' . ( $o['app_secret'] ? '(saved, leave blank to keep)' : '' ) . '"></td></tr>';
+		echo '<tr><th>Page ID</th><td><input name="page_id" class="regular-text" value="' . esc_attr( $o['page_id'] ) . '"><p class="description">Optional. Leave blank to use the first Page you grant.</p></td></tr>';
+		echo '<tr><th>Enabled</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $o['enabled'], 1, false ) . '> Share new posts automatically</label></td></tr>';
+		echo '</table>';
+		submit_button( 'Save settings' );
+		echo '</form>';
+		if ( $o['app_id'] && $o['app_secret'] ) {
+			echo '<p><a class="button button-primary" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=slp_fb_connect' ), 'slp_fb_connect' ) ) . '">' . ( $o['page_token'] ? 'Reconnect Facebook' : 'Connect Facebook' ) . '</a></p>';
+		}
+		if ( $o['page_token'] ) {
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			wp_nonce_field( 'slp_fb_test' );
+			echo '<input type="hidden" name="action" value="slp_fb_test"><p>Share a published post now (post ID): <input name="post_id" size="8"> ';
+			submit_button( 'Share now', 'secondary', 'submit', false );
+			echo '</p></form>';
+		}
+		echo '<h2>Log</h2><pre style="background:#fff;padding:10px;max-height:300px;overflow:auto">' . esc_html( implode( "\n", $o['log'] ) ) . '</pre></div>';
+	}
+
+	private static function back( $msg ) {
+		wp_safe_redirect( add_query_arg( 'msg', rawurlencode( $msg ), admin_url( 'options-general.php?page=slp-fb' ) ) );
+		exit;
+	}
+
+	public static function save_settings() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'No.' ); }
+		check_admin_referer( 'slp_fb_save' );
+		$o = self::opts();
+		$o['app_id']  = preg_replace( '/\D/', '', wp_unslash( $_POST['app_id'] ?? '' ) );
+		$o['config_id'] = preg_replace( '/\D/', '', wp_unslash( $_POST['config_id'] ?? '' ) );
+		$sec = trim( wp_unslash( $_POST['app_secret'] ?? '' ) );
+		if ( '' !== $sec ) { $o['app_secret'] = preg_replace( '/[^a-f0-9]/i', '', $sec ); }
+		$o['page_id'] = preg_replace( '/\D/', '', wp_unslash( $_POST['page_id'] ?? '' ) );
+		$o['enabled'] = empty( $_POST['enabled'] ) ? 0 : 1;
+		self::save( $o );
+		self::back( 'Settings saved.' );
+	}
+
+	public static function connect() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'No.' ); }
+		check_admin_referer( 'slp_fb_connect' );
+		$o     = self::opts();
+		$state = wp_generate_password( 24, false );
+		set_transient( 'slp_fb_state_' . get_current_user_id(), $state, 900 );
+		$url = add_query_arg( array(
+			'client_id'     => $o['app_id'],
+			'redirect_uri'  => rawurlencode( self::cb_url() ),
+			'state'         => $state,
+			'response_type' => 'code',
+		), self::DIALOG );
+		$url = $o['config_id']
+			? add_query_arg( 'config_id', $o['config_id'], $url ) // Facebook Login for Business configuration
+			: add_query_arg( 'scope', 'pages_show_list,pages_read_engagement,pages_manage_posts', $url );
+		wp_redirect( $url ); // external
+		exit;
+	}
+
+	private static function get( $path, $args ) {
+		$r = wp_remote_get( add_query_arg( array_map( 'rawurlencode', $args ), self::GRAPH . $path ), array( 'timeout' => 30 ) );
+		return is_wp_error( $r ) ? array( 'error' => array( 'message' => $r->get_error_message() ) ) : json_decode( wp_remote_retrieve_body( $r ), true );
+	}
+
+	public static function callback() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'No.' ); }
+		$o     = self::opts();
+		$state = get_transient( 'slp_fb_state_' . get_current_user_id() );
+		delete_transient( 'slp_fb_state_' . get_current_user_id() );
+		if ( ! $state || ! hash_equals( $state, (string) ( $_GET['state'] ?? '' ) ) ) { self::back( 'Connect failed: bad state, try again.' ); }
+		if ( empty( $_GET['code'] ) ) { self::back( 'Connect cancelled: ' . sanitize_text_field( wp_unslash( $_GET['error_description'] ?? 'no code' ) ) ); }
+		$t = self::get( '/oauth/access_token', array(
+			'client_id' => $o['app_id'], 'client_secret' => $o['app_secret'],
+			'redirect_uri' => self::cb_url(), 'code' => sanitize_text_field( wp_unslash( $_GET['code'] ) ),
+		) );
+		if ( empty( $t['access_token'] ) ) { self::back( 'Token exchange failed: ' . ( $t['error']['message'] ?? 'unknown' ) ); }
+		$ll = self::get( '/oauth/access_token', array(
+			'grant_type' => 'fb_exchange_token', 'client_id' => $o['app_id'],
+			'client_secret' => $o['app_secret'], 'fb_exchange_token' => $t['access_token'],
+		) );
+		if ( empty( $ll['access_token'] ) ) { self::back( 'Long-lived exchange failed: ' . ( $ll['error']['message'] ?? 'unknown' ) ); }
+		$acc = self::get( '/me/accounts', array( 'fields' => 'id,name,access_token', 'limit' => '100', 'access_token' => $ll['access_token'] ) );
+		$pick = null;
+		foreach ( (array) ( $acc['data'] ?? array() ) as $p ) {
+			if ( ! $o['page_id'] || $p['id'] === $o['page_id'] ) { $pick = $p; break; }
+		}
+		if ( ! $pick ) { self::back( 'No matching Page found. Make sure you selected the Page when connecting.' ); }
+		$o['page_id']    = $pick['id'];
+		$o['page_name']  = $pick['name'];
+		$o['page_token'] = $pick['access_token']; // derived from a long-lived user token: does not expire
+		self::save( $o );
+		self::log( 'Connected to Page ' . $pick['name'] . ' (' . $pick['id'] . ')' );
+		self::back( 'Connected to ' . $pick['name'] . '.' );
+	}
+
+	public static function test_share() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'No.' ); }
+		check_admin_referer( 'slp_fb_test' );
+		$id = absint( $_POST['post_id'] ?? 0 );
+		$ok = $id ? self::share( $id, true ) : false;
+		self::back( $ok ? 'Shared post #' . $id . '.' : 'Share failed, see log.' );
+	}
+}
+SLP_FB_Autopost::init();
