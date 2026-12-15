@@ -213,7 +213,7 @@ def fetch(key, prefixes):
 def figure(key, caption, lang, sha, meta):
     by, via = CREDIT.get(lang, CREDIT['en'])
     src = f'https://cdn.jsdelivr.net/gh/{REPO}@{sha}/images/{key}.jpg'
-    page = 'https://commons.wikimedia.org/wiki/' + urllib.parse.quote(meta['title'])
+    page = 'https://commons.wikimedia.org/wiki/' + urllib.parse.quote(meta['title'], safe=':/')
     cap = html.escape(caption, quote=False)
     alt = html.escape(caption, quote=True)
     who = html.escape(meta['author'], quote=False)
