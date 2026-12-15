@@ -383,5 +383,27 @@
   "fn": "Person_using_macbook.jpg",
   "out_w": 960,
   "out_h": 639
+ },
+ "39-3": {
+  "title": "File:Centaur_server_room_(2293424530).jpg",
+  "license": "CC BY 2.0",
+  "author": "VIA Gallery from Hsintien, Taiwan",
+  "w": 1247,
+  "h": 835,
+  "path": "3/36",
+  "fn": "Centaur_server_room_%282293424530%29.jpg",
+  "out_w": 1200,
+  "out_h": 803
+ },
+ "40-2": {
+  "title": "File:Man_typing_on_laptop_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Alejandro Escamilla",
+  "w": 5245,
+  "h": 3497,
+  "path": "c/cb",
+  "fn": "Man_typing_on_laptop_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 799
  }
 }
