@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SLP Facebook Auto-Post
  * Description: Shares each newly published post (title + link + featured image via Open Graph) to the Smart Life Picks Facebook Page. Backdated/imported posts are skipped.
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Setup: Settings > Facebook Auto-Post. Enter App ID + App Secret, save, click "Connect Facebook".
  * The never-expiring Page token is obtained server-side and stored in wp_options (autoload off).
@@ -25,6 +25,61 @@ final class SLP_FB_Autopost {
 		add_action( 'admin_post_slp_fb_connect', array( __CLASS__, 'connect' ) );
 		add_action( 'admin_post_slp_fb_callback', array( __CLASS__, 'callback' ) );
 		add_action( 'admin_post_slp_fb_test', array( __CLASS__, 'test_share' ) );
+		// Backfill: share already-published posts one at a time, spaced out.
+		add_filter( 'cron_schedules', array( __CLASS__, 'schedules' ) );
+		add_action( 'slp_fb_backfill', array( __CLASS__, 'backfill_tick' ) );
+		add_action( 'init', array( __CLASS__, 'ensure_cron' ) );
+	}
+
+	public static function schedules( $s ) {
+		$s['slp_fb_15min'] = array( 'interval' => 900, 'display' => 'Every 15 minutes' );
+		return $s;
+	}
+	public static function ensure_cron() {
+		$o = self::opts();
+		$on = ! empty( $o['backfill'] ) && ! empty( $o['page_token'] );
+		$next = wp_next_scheduled( 'slp_fb_backfill' );
+		if ( $on && ! $next ) { wp_schedule_event( time() + 60, 'slp_fb_15min', 'slp_fb_backfill' ); }
+		if ( ! $on && $next ) { wp_clear_scheduled_hook( 'slp_fb_backfill' ); }
+	}
+	private static function backlog_query( $n, $count = false ) {
+		return new WP_Query( array(
+			'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => $n,
+			'orderby' => 'date', 'order' => 'ASC', 'fields' => 'ids', 'has_password' => false,
+			'no_found_rows' => ! $count, 'ignore_sticky_posts' => true,
+			'meta_query' => array(
+				'relation' => 'AND',
+				array( 'key' => self::META_DONE, 'compare' => 'NOT EXISTS' ),
+				array( 'key' => self::META_SKIP, 'compare' => 'NOT EXISTS' ),
+				array( 'key' => '_slp_fb_bf_fail', 'compare' => 'NOT EXISTS' ),
+			),
+		) );
+	}
+	public static function backlog_count() {
+		$q = self::backlog_query( 1, true );
+		return (int) $q->found_posts;
+	}
+	public static function backfill_tick() {
+		$o = self::opts();
+		if ( empty( $o['backfill'] ) || empty( $o['page_token'] ) ) { return; }
+		$gap = max( 30, (int) $o['backfill_gap'] ) * 60;
+		if ( time() - (int) $o['backfill_last'] < $gap ) { return; }
+		if ( get_transient( 'slp_fb_bf_lock' ) ) { return; }
+		set_transient( 'slp_fb_bf_lock', 1, 300 );
+		$q = self::backlog_query( 1 );
+		if ( empty( $q->posts ) ) {
+			$o['backfill'] = 0;
+			self::save( $o );
+			self::log( 'Backfill finished: every published post has been shared.' );
+			delete_transient( 'slp_fb_bf_lock' );
+			return;
+		}
+		$id = (int) $q->posts[0];
+		$o['backfill_last'] = time();
+		self::save( $o );
+		update_post_meta( $id, '_slp_fb_tries', 3 ); // no fast retries for backfill items
+		if ( ! self::share( $id ) ) { update_post_meta( $id, '_slp_fb_bf_fail', 1 ); }
+		delete_transient( 'slp_fb_bf_lock' );
 	}
 
 	/* ---------- options ---------- */
@@ -33,6 +88,7 @@ final class SLP_FB_Autopost {
 		return wp_parse_args( is_array( $o ) ? $o : array(), array(
 			'app_id' => '1411750960875381', 'config_id' => '1796780804717732', 'app_secret' => '', 'page_id' => '', 'page_name' => '',
 			'page_token' => '', 'enabled' => 1, 'log' => array(),
+			'backfill' => 0, 'backfill_gap' => 120, 'backfill_last' => 0,
 		) );
 	}
 	private static function save( $o ) { update_option( self::OPT, $o, false ); }
@@ -111,6 +167,8 @@ final class SLP_FB_Autopost {
 		echo '<tr><th>App Secret</th><td><input type="password" name="app_secret" class="regular-text" autocomplete="off" placeholder="' . ( $o['app_secret'] ? '(saved, leave blank to keep)' : '' ) . '"></td></tr>';
 		echo '<tr><th>Page ID</th><td><input name="page_id" class="regular-text" value="' . esc_attr( $o['page_id'] ) . '"><p class="description">Optional. Leave blank to use the first Page you grant.</p></td></tr>';
 		echo '<tr><th>Enabled</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $o['enabled'], 1, false ) . '> Share new posts automatically</label></td></tr>';
+		echo '<tr><th>Share older posts</th><td><label><input type="checkbox" name="backfill" value="1" ' . checked( $o['backfill'], 1, false ) . '> Share already-published posts too, oldest first</label>';
+		echo '<p>One post every <input name="backfill_gap" type="number" min="30" step="5" style="width:80px" value="' . esc_attr( (int) $o['backfill_gap'] ) . '"> minutes. Not yet shared: <strong>' . (int) self::backlog_count() . '</strong></p></td></tr>';
 		echo '</table>';
 		submit_button( 'Save settings' );
 		echo '</form>';
@@ -142,6 +200,8 @@ final class SLP_FB_Autopost {
 		if ( '' !== $sec ) { $o['app_secret'] = preg_replace( '/[^a-f0-9]/i', '', $sec ); }
 		$o['page_id'] = preg_replace( '/\D/', '', wp_unslash( $_POST['page_id'] ?? '' ) );
 		$o['enabled'] = empty( $_POST['enabled'] ) ? 0 : 1;
+		$o['backfill'] = empty( $_POST['backfill'] ) ? 0 : 1;
+		$o['backfill_gap'] = max( 30, absint( $_POST['backfill_gap'] ?? 120 ) );
 		self::save( $o );
 		self::back( 'Settings saved.' );
 	}
