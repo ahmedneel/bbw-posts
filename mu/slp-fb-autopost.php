@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SLP Facebook Auto-Post
  * Description: Shares each newly published post (title + link + featured image via Open Graph) to the Smart Life Picks Facebook Page. Backdated/imported posts are skipped.
- * Version: 1.2.0
+ * Version: 1.2.1
  *
  * Setup: Settings > Facebook Auto-Post. Enter App ID + App Secret, save, click "Connect Facebook".
  * The never-expiring Page token is obtained server-side and stored in wp_options (autoload off).
@@ -255,7 +255,13 @@ final class SLP_FB_Autopost {
 			$seen[] = $p['name'] . ' (' . $p['id'] . ')';
 			if ( $o['page_id'] && $p['id'] === $o['page_id'] ) { $pick = $p; }
 		}
-		self::log( 'Pages granted: ' . ( $seen ? implode( ', ', $seen ) : 'none' ) );
+		self::log( 'Pages granted: ' . ( $seen ? implode( ', ', $seen ) : 'none' ) . ( isset( $acc['error']['message'] ) ? ' [' . $acc['error']['message'] . ']' : '' ) );
+		if ( ! $pick && $o['page_id'] ) {
+			// /me/accounts can omit Pages granted via Facebook Login for Business: ask for the Page directly.
+			$pg = self::get( '/' . $o['page_id'], array( 'fields' => 'id,name,access_token', 'access_token' => $ll['access_token'] ) );
+			if ( ! empty( $pg['access_token'] ) && (string) $pg['id'] === $o['page_id'] ) { $pick = $pg; }
+			elseif ( isset( $pg['error']['message'] ) ) { self::log( 'Direct Page lookup failed: ' . $pg['error']['message'] ); }
+		}
 		if ( ! $pick && ! $o['page_id'] && 1 === count( $seen ) ) { $pick = $acc['data'][0]; }
 		if ( ! $pick ) { self::back( 'Not connected. Set Page ID to one of these and click Reconnect: ' . ( $seen ? implode( ', ', $seen ) : 'no Pages were granted' ) ); }
 		$o['page_id']    = $pick['id'];
