@@ -1,0 +1,1 @@
+<?php if (!defined('ABSPATH')) exit; get_header(); echo '<h1 class="slp-sr">' . esc_html( get_bloginfo('name') . ': ' . get_bloginfo('description') ) . '</h1>'; echo do_shortcode('[bbw_home]'); get_footer();
