@@ -27,8 +27,16 @@ class SLP_Banners {
 			array( 'methods' => 'POST', 'permission_callback' => $perm, 'callback' => function ( $r ) {
 				if ( is_array( $r['banners'] ) ) { update_option( self::OPT, $r['banners'], false ); }
 				if ( is_array( $r['cats'] ) ) { update_option( self::OPT_CAT, $r['cats'], false ); }
+				do_action( 'litespeed_purge_all' );
 				return array( 'brands' => count( get_option( self::OPT, array() ) ), 'cats' => count( get_option( self::OPT_CAT, array() ) ) );
 			} ),
+		) );
+		// Purge the LiteSpeed page cache so visitors see banner changes.
+		register_rest_route( 'slp/v1', '/purge', array(
+			'methods' => 'POST', 'permission_callback' => $perm, 'callback' => function () {
+				do_action( 'litespeed_purge_all' );
+				return array( 'purged' => true );
+			},
 		) );
 		// Download one remote banner image into the media library. Returns attachment id.
 		register_rest_route( 'slp/v1', '/banners/fetch', array(
