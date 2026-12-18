@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SLP Facebook Auto-Post
  * Description: Shares each newly published post (title + link + featured image via Open Graph) to the Smart Life Picks Facebook Page. Backdated/imported posts are skipped.
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * Setup: Settings > Facebook Auto-Post. Enter App ID + App Secret, save, click "Connect Facebook".
  * The never-expiring Page token is obtained server-side and stored in wp_options (autoload off).
@@ -165,7 +165,7 @@ final class SLP_FB_Autopost {
 		echo '<tr><th>App ID</th><td><input name="app_id" class="regular-text" value="' . esc_attr( $o['app_id'] ) . '"></td></tr>';
 		echo '<tr><th>Login config ID</th><td><input name="config_id" class="regular-text" value="' . esc_attr( $o['config_id'] ) . '"></td></tr>';
 		echo '<tr><th>App Secret</th><td><input type="password" name="app_secret" class="regular-text" autocomplete="off" placeholder="' . ( $o['app_secret'] ? '(saved, leave blank to keep)' : '' ) . '"></td></tr>';
-		echo '<tr><th>Page ID</th><td><input name="page_id" class="regular-text" value="' . esc_attr( $o['page_id'] ) . '"><p class="description">Optional. Leave blank to use the first Page you grant.</p></td></tr>';
+		echo '<tr><th>Page ID</th><td><input name="page_id" class="regular-text" value="' . esc_attr( $o['page_id'] ) . '"><p class="description">Required if you manage more than one Page. Only this Page will ever be posted to.</p></td></tr>';
 		echo '<tr><th>Enabled</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $o['enabled'], 1, false ) . '> Share new posts automatically</label></td></tr>';
 		echo '<tr><th>Share older posts</th><td><label><input type="checkbox" name="backfill" value="1" ' . checked( $o['backfill'], 1, false ) . '> Share already-published posts too, oldest first</label>';
 		echo '<p>One post every <input name="backfill_gap" type="number" min="30" step="5" style="width:80px" value="' . esc_attr( (int) $o['backfill_gap'] ) . '"> minutes. Not yet shared: <strong>' . (int) self::backlog_count() . '</strong></p></td></tr>';
@@ -198,7 +198,9 @@ final class SLP_FB_Autopost {
 		$o['config_id'] = preg_replace( '/\D/', '', wp_unslash( $_POST['config_id'] ?? '' ) );
 		$sec = trim( wp_unslash( $_POST['app_secret'] ?? '' ) );
 		if ( '' !== $sec ) { $o['app_secret'] = preg_replace( '/[^a-f0-9]/i', '', $sec ); }
-		$o['page_id'] = preg_replace( '/\D/', '', wp_unslash( $_POST['page_id'] ?? '' ) );
+		$pid = preg_replace( '/\D/', '', wp_unslash( $_POST['page_id'] ?? '' ) );
+		if ( $pid !== $o['page_id'] ) { $o['page_token'] = ''; $o['page_name'] = ''; } // never keep another Page's token
+		$o['page_id'] = $pid;
 		$o['enabled'] = empty( $_POST['enabled'] ) ? 0 : 1;
 		$o['backfill'] = empty( $_POST['backfill'] ) ? 0 : 1;
 		$o['backfill_gap'] = max( 30, absint( $_POST['backfill_gap'] ?? 120 ) );
@@ -248,11 +250,14 @@ final class SLP_FB_Autopost {
 		) );
 		if ( empty( $ll['access_token'] ) ) { self::back( 'Long-lived exchange failed: ' . ( $ll['error']['message'] ?? 'unknown' ) ); }
 		$acc = self::get( '/me/accounts', array( 'fields' => 'id,name,access_token', 'limit' => '100', 'access_token' => $ll['access_token'] ) );
-		$pick = null;
+		$pick = null; $seen = array();
 		foreach ( (array) ( $acc['data'] ?? array() ) as $p ) {
-			if ( ! $o['page_id'] || $p['id'] === $o['page_id'] ) { $pick = $p; break; }
+			$seen[] = $p['name'] . ' (' . $p['id'] . ')';
+			if ( $o['page_id'] && $p['id'] === $o['page_id'] ) { $pick = $p; }
 		}
-		if ( ! $pick ) { self::back( 'No matching Page found. Make sure you selected the Page when connecting.' ); }
+		self::log( 'Pages granted: ' . ( $seen ? implode( ', ', $seen ) : 'none' ) );
+		if ( ! $pick && ! $o['page_id'] && 1 === count( $seen ) ) { $pick = $acc['data'][0]; }
+		if ( ! $pick ) { self::back( 'Not connected. Set Page ID to one of these and click Reconnect: ' . ( $seen ? implode( ', ', $seen ) : 'no Pages were granted' ) ); }
 		$o['page_id']    = $pick['id'];
 		$o['page_name']  = $pick['name'];
 		$o['page_token'] = $pick['access_token']; // derived from a long-lived user token: does not expire
