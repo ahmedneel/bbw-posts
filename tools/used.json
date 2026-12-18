@@ -504,5 +504,104 @@
   "fn": "Man_wearing_white_top_using_MacBook.jpg",
   "out_w": 960,
   "out_h": 642
+ },
+ "14-1": {
+  "title": "File:Middle-aged_woman_working_on_laptop_while_holding_smartphone_at_a_wooden_table.jpg",
+  "license": "CC BY 2.0",
+  "author": "Shixart1985",
+  "w": 6016,
+  "h": 4016,
+  "path": "5/58",
+  "fn": "Middle-aged_woman_working_on_laptop_while_holding_smartphone_at_a_wooden_table.jpg",
+  "out_w": 1200,
+  "out_h": 800
+ },
+ "15-2": {
+  "title": "File:Typography_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Diomari Madulara",
+  "w": 5184,
+  "h": 3456,
+  "path": "3/31",
+  "fn": "Typography_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 799
+ },
+ "16-2": {
+  "title": "File:Older_man_working_on_a_laptop_at_a_dining_table.jpg",
+  "license": "CC BY 2.0",
+  "author": "Shixart1985",
+  "w": 6048,
+  "h": 4032,
+  "path": "8/8a",
+  "fn": "Older_man_working_on_a_laptop_at_a_dining_table.jpg",
+  "out_w": 1200,
+  "out_h": 799
+ },
+ "17-2": {
+  "title": "File:Color_palette_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Markus Spiske",
+  "w": 3840,
+  "h": 5760,
+  "path": "2/26",
+  "fn": "Color_palette_%28Unsplash%29.jpg",
+  "out_w": 960,
+  "out_h": 640
+ },
+ "59-2": {
+  "title": "File:Designer's_two-screen_setup_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Lee Campbell",
+  "w": 6016,
+  "h": 4016,
+  "path": "9/9b",
+  "fn": "Designer%27s_two-screen_setup_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 800
+ },
+ "62-1": {
+  "title": "File:Overhead_desktop_workspace_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Jeff Sheldon",
+  "w": 5438,
+  "h": 3494,
+  "path": "8/8a",
+  "fn": "Overhead_desktop_workspace_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 770
+ },
+ "70-1": {
+  "title": "File:Desktop_Workspace_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Carl Heyerdahl",
+  "w": 5760,
+  "h": 3840,
+  "path": "f/ff",
+  "fn": "Desktop_Workspace_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 799
+ },
+ "71-1": {
+  "title": "File:Apple_computer_monitors_desk_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "Tran Mau Tri Tam",
+  "w": 5184,
+  "h": 3456,
+  "path": "5/5a",
+  "fn": "Apple_computer_monitors_desk_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 799
+ },
+ "73-1": {
+  "title": "File:White_work_table_with_notes,_smartphone_and_laptop_(Unsplash).jpg",
+  "license": "CC0",
+  "author": "JESHOOTS.COM",
+  "w": 4600,
+  "h": 3067,
+  "path": "d/dc",
+  "fn": "White_work_table_with_notes%2C_smartphone_and_laptop_%28Unsplash%29.jpg",
+  "out_w": 1200,
+  "out_h": 799
  }
 }
