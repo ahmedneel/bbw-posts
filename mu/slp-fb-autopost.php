@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SLP Facebook Auto-Post
  * Description: Shares each newly published post (title + link + featured image via Open Graph) to the Smart Life Picks Facebook Page. Backdated/imported posts are skipped.
- * Version: 1.2.1
+ * Version: 1.3.0
  *
  * Setup: Settings > Facebook Auto-Post. Enter App ID + App Secret, save, click "Connect Facebook".
  * The never-expiring Page token is obtained server-side and stored in wp_options (autoload off).
@@ -15,11 +15,12 @@ final class SLP_FB_Autopost {
 	const DIALOG     = 'https://www.facebook.com/v23.0/dialog/oauth';
 	const META_DONE  = '_slp_fb_post_id';
 	const META_SKIP  = '_slp_fb_skip';
+	const META_PRIO  = '_slp_fb_priority'; // newly published: goes to the front of the daily queue
 	const MAX_AGE    = 21600; // only share posts dated within the last 6 hours (skips backdated imports)
 
 	public static function init() {
 		add_action( 'transition_post_status', array( __CLASS__, 'on_transition' ), 20, 3 );
-		add_action( 'slp_fb_share', array( __CLASS__, 'share' ), 10, 1 );
+		add_action( 'slp_fb_share', array( __CLASS__, 'enqueue' ), 10, 1 ); // legacy single events now only queue
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_slp_fb_save', array( __CLASS__, 'save_settings' ) );
 		add_action( 'admin_post_slp_fb_connect', array( __CLASS__, 'connect' ) );
@@ -42,8 +43,9 @@ final class SLP_FB_Autopost {
 		if ( $on && ! $next ) { wp_schedule_event( time() + 60, 'slp_fb_15min', 'slp_fb_backfill' ); }
 		if ( ! $on && $next ) { wp_clear_scheduled_hook( 'slp_fb_backfill' ); }
 	}
-	private static function backlog_query( $n, $count = false ) {
-		return new WP_Query( array(
+	private static function backlog_query( $n, $count = false, $prio = false ) {
+		$extra = $prio ? array( 'key' => self::META_PRIO, 'compare' => 'EXISTS' ) : array( 'key' => self::META_DONE, 'compare' => 'NOT EXISTS' );
+		$args = array(
 			'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => $n,
 			'orderby' => 'date', 'order' => 'ASC', 'fields' => 'ids', 'has_password' => false,
 			'no_found_rows' => ! $count, 'ignore_sticky_posts' => true,
@@ -52,8 +54,19 @@ final class SLP_FB_Autopost {
 				array( 'key' => self::META_DONE, 'compare' => 'NOT EXISTS' ),
 				array( 'key' => self::META_SKIP, 'compare' => 'NOT EXISTS' ),
 				array( 'key' => '_slp_fb_bf_fail', 'compare' => 'NOT EXISTS' ),
+				$extra,
 			),
-		) );
+		);
+		if ( $prio ) { $args['meta_key'] = self::META_PRIO; $args['orderby'] = 'meta_value_num'; $args['order'] = 'ASC'; }
+		return new WP_Query( $args );
+	}
+	public static function priority_count() {
+		$q = self::backlog_query( 1, true, true );
+		return (int) $q->found_posts;
+	}
+	public static function enqueue( $post_id ) {
+		if ( get_post_meta( $post_id, self::META_DONE, true ) ) { return; }
+		if ( ! get_post_meta( $post_id, self::META_PRIO, true ) ) { update_post_meta( $post_id, self::META_PRIO, time() ); }
 	}
 	public static function backlog_count() {
 		$q = self::backlog_query( 1, true );
@@ -66,7 +79,9 @@ final class SLP_FB_Autopost {
 		if ( time() - (int) $o['backfill_last'] < $gap ) { return; }
 		if ( get_transient( 'slp_fb_bf_lock' ) ) { return; }
 		set_transient( 'slp_fb_bf_lock', 1, 300 );
-		$q = self::backlog_query( 1 );
+		// One slot per gap for everything: newly published articles first, then the older archive.
+		$q = self::backlog_query( 1, false, true );
+		if ( empty( $q->posts ) ) { $q = self::backlog_query( 1 ); }
 		if ( empty( $q->posts ) ) {
 			$o['backfill'] = 0;
 			self::save( $o );
@@ -106,12 +121,8 @@ final class SLP_FB_Autopost {
 		if ( empty( $o['enabled'] ) || empty( $o['page_token'] ) ) { return; }
 		if ( get_post_meta( $post->ID, self::META_DONE, true ) || get_post_meta( $post->ID, self::META_SKIP, true ) ) { return; }
 		if ( ! empty( $post->post_password ) ) { return; }
-		$ts = strtotime( $post->post_date_gmt . ' UTC' );
-		if ( ! $ts || $ts < time() - self::MAX_AGE ) { return; } // backdated archive: never shared
-		// Delay so featured image / Yoast meta written after insert are in place before Facebook scrapes.
-		if ( ! wp_next_scheduled( 'slp_fb_share', array( $post->ID ) ) ) {
-			wp_schedule_single_event( time() + 120, 'slp_fb_share', array( $post->ID ) );
-		}
+		// No instant share: the post waits in the daily queue, ahead of the older archive.
+		self::enqueue( $post->ID );
 	}
 
 	/* ---------- share ---------- */
@@ -135,6 +146,10 @@ final class SLP_FB_Autopost {
 		$body = is_wp_error( $r ) ? array() : json_decode( wp_remote_retrieve_body( $r ), true );
 		if ( ! empty( $body['id'] ) ) {
 			update_post_meta( $post_id, self::META_DONE, sanitize_text_field( $body['id'] ) );
+			delete_post_meta( $post_id, self::META_PRIO );
+			$o = self::opts();
+			$o['backfill_last'] = time(); // every share, manual ones too, uses up the slot
+			self::save( $o );
 			self::log( 'Shared #' . $post_id . ' "' . $title . '" -> ' . $body['id'] );
 			return true;
 		}
@@ -142,7 +157,7 @@ final class SLP_FB_Autopost {
 		self::log( 'FAILED #' . $post_id . ': ' . $err );
 		$tries = (int) get_post_meta( $post_id, '_slp_fb_tries', true ) + 1;
 		update_post_meta( $post_id, '_slp_fb_tries', $tries );
-		if ( $tries < 3 ) { wp_schedule_single_event( time() + 900 * $tries, 'slp_fb_share', array( $post_id ) ); }
+		// Failed items stay in the queue; the next slot retries them (after 3 failures they are skipped).
 		return false;
 	}
 
@@ -166,9 +181,9 @@ final class SLP_FB_Autopost {
 		echo '<tr><th>Login config ID</th><td><input name="config_id" class="regular-text" value="' . esc_attr( $o['config_id'] ) . '"></td></tr>';
 		echo '<tr><th>App Secret</th><td><input type="password" name="app_secret" class="regular-text" autocomplete="off" placeholder="' . ( $o['app_secret'] ? '(saved, leave blank to keep)' : '' ) . '"></td></tr>';
 		echo '<tr><th>Page ID</th><td><input name="page_id" class="regular-text" value="' . esc_attr( $o['page_id'] ) . '"><p class="description">Required if you manage more than one Page. Only this Page will ever be posted to.</p></td></tr>';
-		echo '<tr><th>Enabled</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $o['enabled'], 1, false ) . '> Share new posts automatically</label></td></tr>';
-		echo '<tr><th>Share older posts</th><td><label><input type="checkbox" name="backfill" value="1" ' . checked( $o['backfill'], 1, false ) . '> Share already-published posts too, oldest first</label>';
-		echo '<p>One post every <input name="backfill_gap" type="number" min="30" step="5" style="width:80px" value="' . esc_attr( (int) $o['backfill_gap'] ) . '"> minutes. Not yet shared: <strong>' . (int) self::backlog_count() . '</strong></p></td></tr>';
+		echo '<tr><th>Enabled</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $o['enabled'], 1, false ) . '> Put newly published posts at the front of the queue</label></td></tr>';
+		echo '<tr><th>Share older posts</th><td><label><input type="checkbox" name="backfill" value="1" ' . checked( $o['backfill'], 1, false ) . '> Share queued posts (one per slot)</label>';
+		echo '<p>One post every <input name="backfill_gap" type="number" min="60" step="5" style="width:80px" value="' . esc_attr( (int) $o['backfill_gap'] ) . '"> minutes. Not yet shared: <strong>' . (int) self::backlog_count() . '</strong> (new articles first: <strong>' . (int) self::priority_count() . '</strong>). Last share: ' . ( $o['backfill_last'] ? esc_html( get_date_from_gmt( gmdate( 'Y-m-d H:i:s', (int) $o['backfill_last'] ), 'M j, g:i a' ) ) : 'never' ) . '</p></td></tr>';
 		echo '</table>';
 		submit_button( 'Save settings' );
 		echo '</form>';
