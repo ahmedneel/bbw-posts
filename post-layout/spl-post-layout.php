@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Single Post Layout
  * Description: One shared single blog post layout for Smart Life Picks, Build Better Website and Smart Hosting Picks. Works on stored posts as they are. To go back to the old layout, delete or rename this file.
- * Version: 1.0.0
+ * Version: 1.0.1
  */
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
@@ -15,6 +15,12 @@ add_filter( 'template_include', function ( $t ) {
 	$f = __DIR__ . '/spl-tpl/single.php';
 	return is_readable( $f ) ? $f : $t;
 }, 1000 );
+
+/* Empty the page cache once after each change of version or live switch. */
+add_action( 'init', function () {
+	$v = '1.0.1' . ( SPL_LIVE ? '-live' : '-preview' );
+	if ( get_option( 'spl_version' ) !== $v ) { update_option( 'spl_version', $v ); do_action( 'litespeed_purge_all' ); }
+}, 99 );
 
 /* ---------- per-site settings ---------- */
 function spl_cfg() {
