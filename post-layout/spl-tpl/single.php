@@ -77,8 +77,8 @@ $rr = array( 'related reading', mb_strtolower( spl_t( 'Related reading' ) ) );
   <?php if ( $cap ) : ?><figcaption><?php echo esc_html( $cap ); ?></figcaption><?php endif; ?></figure></div>
 <?php endif; ?>
 
-<div class="spl-wrap bbw-slayout spl-cols">
-  <aside class="bbw-toc"><h4><?php echo esc_html( spl_t( 'On this page' ) ); ?></h4><ol><?php foreach ( $toc as $t ) : ?><li><a href="#<?php echo esc_attr( $t['id'] ); ?>"><?php echo esc_html( $t['t'] ); ?></a></li><?php endforeach; ?></ol></aside>
+<div class="spl-wrap bbw-slayout spl-cols<?php echo $toc ? '' : ' spl-notoc'; ?>">
+  <?php if ( $toc ) : ?><aside class="bbw-toc"><h4><?php echo esc_html( spl_t( 'On this page' ) ); ?></h4><ol><?php foreach ( $toc as $t ) : ?><li><a href="#<?php echo esc_attr( $t['id'] ); ?>"><?php echo esc_html( $t['t'] ); ?></a></li><?php endforeach; ?></ol></aside><?php endif; ?>
   <main class="bbw-main">
     <?php if ( $toc ) : ?><details class="bbw-mtoc"><summary><?php echo esc_html( spl_t( 'On this page' ) ); ?></summary><ol><?php foreach ( $toc as $t ) : ?><li><a href="#<?php echo esc_attr( $t['id'] ); ?>"><?php echo esc_html( $t['t'] ); ?></a></li><?php endforeach; ?></ol></details><?php endif; ?>
     <div class="bbw-content">
