@@ -48,7 +48,7 @@ $prev = get_previous_post(); $next = get_next_post();
 
 /* number the headings only when the post does not already number its own */
 $own = false;
-foreach ( $toc as $t ) { if ( preg_match( '/^(\d|[০-৯]|step\b|day\b|paso\b|étape\b|schritt\b|ধাপ)/iu', $t['t'] ) ) { $own = true; } }
+foreach ( $toc as $t ) { if ( preg_match( '/^(\d|[০-৯]|(step|day|paso|étape|schritt|ধাপ)\s*[\d০-৯])/iu', $t['t'] ) ) { $own = true; } }
 if ( preg_match( '#<h2[^>]*>\s*(<[^>]+>)*\s*\d+[.)]#', $content ) ) { $own = true; }
 $rr = array( 'related reading', mb_strtolower( spl_t( 'Related reading' ) ) );
 ?>
