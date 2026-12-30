@@ -57,7 +57,7 @@ $rr = array( 'related reading', mb_strtolower( spl_t( 'Related reading' ) ) );
 <style id="spl-css"><?php echo file_get_contents( __DIR__ . '/post.css' ); ?></style>
 <div class="spl spl-<?php echo esc_attr( $cfg['key'] ); ?>" lang="<?php echo esc_attr( spl_lang() ); ?>">
 
-<header class="spl-head spl-wrap">
+<div class="spl-head spl-wrap">
   <nav class="spl-crumb" aria-label="Breadcrumb"><a href="<?php echo esc_url( $home ); ?>"><?php echo esc_html( spl_t( 'Home' ) ); ?></a><?php if ( $c ) : ?> <i>/</i> <a href="<?php echo esc_url( $curl ); ?>"><b><?php echo esc_html( $c->name ); ?></b></a><?php endif; ?></nav>
   <?php if ( $c ) : ?><a class="spl-cat" href="<?php echo esc_url( $curl ); ?>"><?php echo esc_html( $c->name ); ?></a><?php endif; ?>
   <h1><?php the_title(); ?></h1>
@@ -66,14 +66,14 @@ $rr = array( 'related reading', mb_strtolower( spl_t( 'Related reading' ) ) );
     <span class="spl-av"><?php echo $av; ?></span>
     <div class="spl-who"><span><?php echo esc_html( spl_t( 'Written by' ) ); ?> <a href="<?php echo esc_url( $aurl ); ?>"><?php echo esc_html( $aname ); ?></a></span>
       <small><?php echo esc_html( get_the_date() ); ?> <i>•</i> <b><?php echo (int) spl_read( $p ) . ' ' . esc_html( spl_t( 'min read' ) ); ?></b></small></div>
-    <div class="spl-acts"><span class="spl-chip"><?php echo esc_html( spl_t( 'Updated' ) ); ?>: <?php echo esc_html( get_the_modified_date() ); ?></span><button type="button" class="spl-chip" data-spl-copy="<?php echo esc_attr( spl_t( 'Copied' ) ); ?>"><?php echo esc_html( spl_t( 'Copy link' ) ); ?></button><button type="button" class="spl-chip" data-spl-share hidden><?php echo esc_html( spl_t( 'Share' ) ); ?></button></div>
+    <div class="spl-acts"><?php if ( get_the_modified_date( 'Ymd' ) > get_the_date( 'Ymd' ) ) : ?><span class="spl-chip"><?php echo esc_html( spl_t( 'Updated' ) ); ?>: <?php echo esc_html( get_the_modified_date() ); ?></span><?php endif; ?><button type="button" class="spl-chip" data-spl-copy="<?php echo esc_attr( spl_t( 'Copied' ) ); ?>"><?php echo esc_html( spl_t( 'Copy link' ) ); ?></button><button type="button" class="spl-chip" data-spl-share hidden><?php echo esc_html( spl_t( 'Share' ) ); ?></button></div>
   </div>
-</header>
+</div>
 
 <?php if ( $tid || function_exists( 'bbw_img' ) ) : ?>
 <div class="spl-wrap"><figure class="spl-hero"><div class="spl-himg"><?php
-  echo $tid ? wp_get_attachment_image( $tid, 'full', false, array( 'loading' => 'eager', 'fetchpriority' => 'high', 'decoding' => 'async', 'data-no-lazy' => '1', 'sizes' => '(max-width:1320px) 94vw, 1240px' ) ) : '<img src="' . esc_url( spl_img( $p, 'full' ) ) . '" alt="">';
-  if ( $tags ) { echo '<span class="spl-pin">' . esc_html( $tags[0]->name ) . '</span>'; } ?></div>
+  echo $tid ? wp_get_attachment_image( $tid, 'full', false, array( 'loading' => 'eager', 'fetchpriority' => 'high', 'decoding' => 'async', 'data-no-lazy' => '1', 'sizes' => '(max-width:1240px) 94vw, 1136px' ) ) : '<img src="' . esc_url( spl_img( $p, 'full' ) ) . '" alt="">';
+  if ( $c ) { echo '<span class="spl-pin">' . esc_html( $c->name ) . '</span>'; } ?></div>
   <?php if ( $cap ) : ?><figcaption><?php echo esc_html( $cap ); ?></figcaption><?php endif; ?></figure></div>
 <?php endif; ?>
 
@@ -112,11 +112,11 @@ $rr = array( 'related reading', mb_strtolower( spl_t( 'Related reading' ) ) );
     </div>
 
     <section class="spl-cta">
-      <?php if ( $pick ) : ?><span class="spl-star">★ <?php echo esc_html( spl_t( 'Read next' ) ); ?></span><?php endif; ?>
+      <span class="spl-star">★ <?php echo esc_html( get_bloginfo( 'name' ) ); ?></span>
       <h3><?php echo esc_html( $cfg['cta_h'] ); ?></h3><p><?php echo esc_html( $cfg['cta_p'] ); ?></p>
       <?php if ( $pick ) : $kc = spl_cat( $pick ); ?>
       <div class="spl-pick"><a class="spl-pimg" href="<?php echo esc_url( get_permalink( $pick ) ); ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?php echo esc_url( spl_img( $pick ) ); ?>" alt=""></a>
-        <div><h4><a href="<?php echo esc_url( get_permalink( $pick ) ); ?>"><?php echo esc_html( get_the_title( $pick ) ); ?></a></h4><small><?php echo $kc ? esc_html( $kc->name ) . ' • ' : ''; echo (int) spl_read( $pick ) . ' ' . esc_html( spl_t( 'min read' ) ); ?></small>
+        <div><h4><a href="<?php echo esc_url( get_permalink( $pick ) ); ?>"><?php echo esc_html( get_the_title( $pick ) ); ?></a></h4><small><?php echo esc_html( spl_t( 'Read next' ) ) . ' • ' . ( $kc ? esc_html( $kc->name ) . ' • ' : '' ); echo (int) spl_read( $pick ) . ' ' . esc_html( spl_t( 'min read' ) ); ?></small>
         <a class="spl-btn" href="<?php echo esc_url( get_permalink( $pick ) ); ?>"><?php echo esc_html( spl_t( 'Read article' ) ); ?> →</a></div></div>
       <?php endif; ?>
       <div class="spl-ctarow"><a class="spl-btn spl-btn-w" href="<?php echo esc_url( $cfg['cta_url'] ); ?>"><?php echo esc_html( $cfg['cta_btn'] ); ?></a><?php if ( $c ) : ?><a class="spl-lnk" href="<?php echo esc_url( $curl ); ?>"><?php echo esc_html( spl_t( 'View all' ) . ': ' . $c->name ); ?></a><?php endif; ?></div>
